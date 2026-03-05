@@ -1,0 +1,338 @@
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { 
+  X, Phone, Settings, LogOut, Lock, Save, Trash2, BarChart3, 
+  Code, ShoppingBag, CreditCard, Plus, Cpu, ArrowLeft, ChevronRight,
+  Home, Info, MessageSquare, Zap
+} from 'lucide-react';
+import { initializeApp, getApps } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from 'firebase/auth';
+import { getFirestore, collection, onSnapshot, serverTimestamp, deleteDoc, doc, setDoc, addDoc } from 'firebase/firestore';
+
+const getSafeConfig = () => {
+  try {
+    return typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+  } catch (e) { return null; }
+};
+
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'nattdev-multipage-v12';
+
+// โครงสร้างโค้ดหน้าเว็บแบบแยกหน้า (Template)
+const INITIAL_HTML_V12 = `
+<div class="min-h-screen bg-black text-white font-sans">
+  <!-- เนื้อหาหลักของหน้าจะถูกสลับตามคำสั่ง Navigation -->
+  <!-- NATTDEV_MAIN_CONTENT -->
+</div>
+`;
+
+const App = () => {
+  const [currentPath, setCurrentPath] = useState('home'); // home, shop, contact
+  const [isAdminMode, setIsAdminMode] = useState(false);
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [adminPasscode, setAdminPasscode] = useState("");
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [user, setUser] = useState(null);
+  
+  const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [siteCode, setSiteCode] = useState(INITIAL_HTML_V12);
+  const [siteSettings, setSiteSettings] = useState({
+    phone: "063-769-5934",
+    qrUrl: "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=NattDevPayment" 
+  });
+  const [isSaving, setIsSaving] = useState(false);
+  const [checkoutData, setCheckoutData] = useState(null);
+
+  useEffect(() => {
+    const config = getSafeConfig();
+    if (!config) return;
+    const app = getApps().length === 0 ? initializeApp(config) : getApps()[0];
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const initAuth = async () => {
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else { await signInAnonymously(auth); }
+    };
+    initAuth();
+
+    onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      if (u) {
+        onSnapshot(doc(db, 'artifacts', appId, 'public', 'core_system'), (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            if (data.code) setSiteCode(data.code);
+            if (data.settings) setSiteSettings(prev => ({...prev, ...data.settings}));
+          }
+        });
+        onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'products'), (snap) => {
+          setProducts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        });
+        onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'orders'), (snap) => {
+          setOrders(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+        });
+      }
+    });
+
+    const handleMessage = (e) => {
+      if (e.data?.type === 'NAVIGATE') setCurrentPath(e.data.path);
+      if (e.data?.type === 'BUY_NOW') setCheckoutData(e.data);
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
+  const handleAdminAuth = (e) => {
+    e.preventDefault();
+    if (adminPasscode === "1234") {
+      setIsAdminMode(true);
+      setShowLoginModal(false);
+      setAdminPasscode("");
+    } else { alert("รหัสผ่านไม่ถูกต้อง"); }
+  };
+
+  const saveSystem = async () => {
+    setIsSaving(true);
+    try {
+      await setDoc(doc(getFirestore(), 'artifacts', appId, 'public', 'core_system'), {
+        code: siteCode, settings: siteSettings
+      });
+      alert("บันทึกระบบเรียบร้อย");
+    } catch (e) { alert("บันทึกไม่สำเร็จ"); }
+    setIsSaving(false);
+  };
+
+  // ฟังชันก์สร้าง UI หน้าต่างๆ ภาษาไทย
+  const renderPageContent = () => {
+    const navHtml = `
+      <nav class="fixed top-0 w-full z-50 bg-black/80 backdrop-blur-xl border-b border-white/5">
+        <div class="max-w-7xl mx-auto px-6 h-20 flex justify-between items-center">
+          <div class="text-2xl font-black tracking-tighter text-blue-500 uppercase cursor-pointer" onclick="window.parent.postMessage({type:'NAVIGATE', path:'home'}, '*')">NattDev</div>
+          <div class="flex items-center gap-4">
+             <button onclick="window.parent.postMessage({type:'NAVIGATE', path:'shop'}, '*')" class="px-6 py-2 bg-zinc-900 hover:bg-zinc-800 text-white rounded-full text-xs font-black uppercase transition-all border border-white/5">เข้าสู่ร้านค้า</button>
+          </div>
+        </div>
+      </nav>
+    `;
+
+    switch(currentPath) {
+      case 'home':
+        return `
+          ${navHtml}
+          <div class="pt-40 pb-20 px-6 text-center flex flex-col items-center justify-center min-h-screen">
+            <div class="w-20 h-20 bg-blue-600/20 text-blue-500 rounded-3xl flex items-center justify-center mb-10 animate-bounce">
+               <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+            </div>
+            <h1 class="text-7xl font-black mb-6 tracking-tighter">ยินดีต้อนรับสู่<br/><span class="text-blue-500">NATTDEV</span></h1>
+            <p class="text-zinc-500 max-w-lg mx-auto mb-12 text-lg">ระบบจัดการธุรกิจครบวงจร ที่แยกการทำงานอย่างเป็นสัดส่วน</p>
+            <div class="flex flex-wrap justify-center gap-4">
+               <button onclick="window.parent.postMessage({type:'NAVIGATE', path:'shop'}, '*')" class="px-10 py-5 bg-blue-600 text-white rounded-[24px] font-black text-lg hover:scale-105 transition-all shadow-xl shadow-blue-600/20">เข้าสู่หน้าร้านค้า</button>
+               <button onclick="window.parent.postMessage({type:'NAVIGATE', path:'contact'}, '*')" class="px-10 py-5 bg-zinc-900 text-white rounded-[24px] font-black text-lg hover:bg-zinc-800 transition-all border border-white/5">สอบถามข้อมูล</button>
+            </div>
+          </div>
+        `;
+      case 'shop':
+        return `
+          <div class="p-6 md:p-12 min-h-screen bg-black">
+            <button onclick="window.parent.postMessage({type:'NAVIGATE', path:'home'}, '*')" class="fixed top-8 left-8 z-[100] px-5 py-3 bg-white text-black rounded-2xl font-black text-xs flex items-center gap-2 shadow-2xl hover:bg-blue-600 hover:text-white transition-all">
+               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+               ย้อนกลับ
+            </button>
+            <div class="max-w-7xl mx-auto pt-24">
+               <h2 class="text-5xl font-black italic mb-2 uppercase tracking-tighter">THE <span class="text-blue-500">STORE</span></h2>
+               <p class="text-zinc-600 font-bold mb-16 uppercase tracking-[0.3em]">Select your services</p>
+               <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                ${products.map(p => `
+                  <div class="bg-zinc-900/40 border border-white/5 rounded-[48px] p-10 hover:border-blue-500/40 transition-all duration-500 flex flex-col min-h-[400px]">
+                    <h3 class="text-3xl font-black mb-4 text-white">${p.name}</h3>
+                    <p class="text-zinc-500 mb-10 text-sm leading-relaxed">${p.description || '-'}</p>
+                    <div class="mt-auto flex items-center justify-between">
+                      <div class="text-3xl font-black text-white">฿${Number(p.price).toLocaleString()}</div>
+                      <button onclick="window.parent.postMessage({type:'BUY_NOW', name:'${p.name}', price:'${p.price}'}, '*')" class="px-8 py-4 bg-blue-600 text-white font-black rounded-2xl hover:bg-white hover:text-black transition-all">สั่งซื้อ</button>
+                    </div>
+                  </div>
+                `).join('')}
+               </div>
+            </div>
+          </div>
+        `;
+      case 'contact':
+        return `
+          <div class="flex items-center justify-center min-h-screen p-6">
+            <button onclick="window.parent.postMessage({type:'NAVIGATE', path:'home'}, '*')" class="fixed top-8 left-8 z-[100] px-5 py-3 bg-zinc-900 text-white rounded-2xl font-black text-xs flex items-center gap-2 border border-white/5">
+               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+               ย้อนกลับ
+            </button>
+            <div class="max-w-xl w-full text-center">
+              <h2 class="text-5xl font-black mb-10 italic text-blue-500">CONTACT US</h2>
+              <div class="bg-zinc-900/50 p-10 rounded-[48px] border border-white/5 space-y-6">
+                 <div class="text-left">
+                    <label class="text-[10px] font-black text-zinc-600 uppercase mb-2 block tracking-widest">Call Center</label>
+                    <div class="text-3xl font-black">${siteSettings.phone}</div>
+                 </div>
+                 <div class="h-px bg-white/5"></div>
+                 <p class="text-zinc-500 text-sm">หากคุณมีข้อสงสัยเกี่ยวกับบริการ สามารถติดต่อเราได้ทันทีทีมงานพร้อมดูแลคุณตลอด 24 ชม.</p>
+                 <a href="tel:${siteSettings.phone}" class="block w-full py-5 bg-white text-black rounded-2xl font-black text-lg hover:bg-blue-600 hover:text-white transition-all">โทรติดต่อตอนนี้</a>
+              </div>
+            </div>
+          </div>
+        `;
+      default: return ``;
+    }
+  };
+
+  const finalHtml = siteCode.replace('<!-- NATTDEV_MAIN_CONTENT -->', renderPageContent());
+
+  if (isAdminMode) {
+    return (
+      <div className="min-h-screen bg-[#050505] text-zinc-100 flex flex-col md:flex-row font-sans">
+        <aside className="w-full md:w-80 bg-black border-r border-white/5 flex flex-col h-screen sticky top-0">
+          <div className="p-8 pb-4 flex items-center gap-3">
+             <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-600/20"><Cpu size={22} className="text-white"/></div>
+             <div><div className="text-lg font-black tracking-tight">NATTDEV PANEL</div><div className="text-[8px] text-zinc-600 font-black uppercase tracking-widest tracking-[0.2em]">Multi-Page Engine</div></div>
+          </div>
+          <nav className="flex-1 px-4 space-y-1 mt-6">
+            <button onClick={() => setActiveTab('dashboard')} className={`w-full flex items-center gap-4 px-6 py-4 rounded-2xl transition-all ${activeTab === 'dashboard' ? 'bg-zinc-900 text-blue-500 border border-white/5 font-black' : 'text-zinc-500 hover:bg-zinc-900'}`}><BarChart3 size={18}/> แดชบอร์ด</button>
+            <button onClick={() => setActiveTab('developer')} className={`w-full flex items-center gap-4 px-6 py-4 rounded-2xl transition-all ${activeTab === 'developer' ? 'bg-zinc-900 text-blue-500 border border-white/5 font-black' : 'text-zinc-500 hover:bg-zinc-900'}`}><Code size={18}/> แก้ไขดีไซน์ (IDE)</button>
+            <button onClick={() => setActiveTab('products')} className={`w-full flex items-center gap-4 px-6 py-4 rounded-2xl transition-all ${activeTab === 'products' ? 'bg-zinc-900 text-blue-500 border border-white/5 font-black' : 'text-zinc-500 hover:bg-zinc-900'}`}><ShoppingBag size={18}/> สินค้าในร้าน</button>
+            <button onClick={() => setActiveTab('orders')} className={`w-full flex items-center gap-4 px-6 py-4 rounded-2xl transition-all ${activeTab === 'orders' ? 'bg-zinc-900 text-blue-500 border border-white/5 font-black' : 'text-zinc-500 hover:bg-zinc-900'}`}><CreditCard size={18}/> คำสั่งซื้อ</button>
+            <button onClick={() => setActiveTab('settings')} className={`w-full flex items-center gap-4 px-6 py-4 rounded-2xl transition-all ${activeTab === 'settings' ? 'bg-zinc-900 text-blue-500 border border-white/5 font-black' : 'text-zinc-500 hover:bg-zinc-900'}`}><Settings size={18}/> ตั้งค่าระบบ</button>
+          </nav>
+          <div className="p-6 border-t border-white/5">
+            <button onClick={() => setIsAdminMode(false)} className="w-full py-4 text-red-500 hover:bg-red-500/10 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all"><LogOut size={16}/> ปิดแผงควบคุม</button>
+          </div>
+        </aside>
+
+        <main className="flex-1 overflow-hidden">
+          {activeTab === 'developer' ? (
+            <div className="flex flex-col h-full bg-black">
+               <div className="px-8 py-4 bg-black border-b border-white/5 flex justify-between items-center">
+                  <div className="flex items-center gap-3">
+                    <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                    <div className="text-xs font-black uppercase tracking-widest text-zinc-500">Live Navigation Mode: <span className="text-white">{currentPath}</span></div>
+                  </div>
+                  <button onClick={saveSystem} className="px-8 py-2.5 bg-blue-600 text-white rounded-xl font-black text-sm">{isSaving ? "กำลังบันทึก..." : "อัปเดตระบบ"}</button>
+               </div>
+               <div className="flex-1 flex overflow-hidden">
+                  <textarea value={siteCode} onChange={(e) => setSiteCode(e.target.value)} className="w-1/2 bg-transparent p-10 font-mono text-sm text-zinc-400 outline-none resize-none border-r border-white/5" spellCheck="false" />
+                  <div className="w-1/2 bg-white"><iframe className="w-full h-full border-none" srcDoc={`<html><head><script src="https://cdn.tailwindcss.com"></script></head><body>${finalHtml}</body></html>`} /></div>
+               </div>
+            </div>
+          ) : (
+            <div className="p-12 overflow-y-auto h-full max-w-5xl mx-auto space-y-10">
+               {activeTab === 'dashboard' && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="bg-zinc-900/40 p-10 rounded-[48px] border border-white/5 shadow-2xl">
+                      <div className="text-zinc-600 text-[10px] font-black mb-2 uppercase tracking-widest">ยอดขายทั้งหมด</div>
+                      <div className="text-6xl font-black tracking-tighter text-blue-500">฿{orders.reduce((acc, curr) => acc + Number(curr.price || 0), 0).toLocaleString()}</div>
+                    </div>
+                    <div className="bg-zinc-900/40 p-10 rounded-[48px] border border-white/5">
+                      <div className="text-zinc-600 text-[10px] font-black mb-2 uppercase tracking-widest">สินค้าในคลัง</div>
+                      <div className="text-6xl font-black italic">{products.length}</div>
+                    </div>
+                  </div>
+               )}
+               {activeTab === 'products' && (
+                  <div className="space-y-6">
+                    <form onSubmit={async (e) => {
+                      e.preventDefault();
+                      const formData = new FormData(e.target);
+                      await addDoc(collection(getFirestore(), 'artifacts', appId, 'public', 'data', 'products'), {
+                        name: formData.get('name'), price: formData.get('price'), description: formData.get('desc'), timestamp: serverTimestamp()
+                      });
+                      e.target.reset();
+                    }} className="bg-zinc-900/30 p-10 rounded-[40px] border border-white/5 grid grid-cols-2 gap-4">
+                       <input name="name" placeholder="ชื่อสินค้า" required className="bg-black border border-white/10 rounded-xl px-6 py-4 text-white" />
+                       <input name="price" type="number" placeholder="ราคา" required className="bg-black border border-white/10 rounded-xl px-6 py-4 text-white" />
+                       <textarea name="desc" placeholder="รายละเอียด" className="col-span-2 bg-black border border-white/10 rounded-xl px-6 py-4 h-24 text-white" />
+                       <button className="col-span-2 py-4 bg-blue-600 text-white rounded-xl font-bold">เพิ่มสินค้า</button>
+                    </form>
+                    {products.map(p => (
+                      <div key={p.id} className="bg-zinc-900/20 p-6 rounded-3xl border border-white/5 flex justify-between items-center">
+                        <div><div className="font-bold text-xl">{p.name}</div><div className="text-blue-500 font-black">฿{p.price}</div></div>
+                        <button onClick={() => deleteDoc(doc(getFirestore(), appId, 'public', 'data', 'products', p.id))} className="p-3 text-zinc-700 hover:text-red-500"><Trash2/></button>
+                      </div>
+                    ))}
+                  </div>
+               )}
+               {activeTab === 'orders' && (
+                  <div className="space-y-4">
+                    {orders.map(o => (
+                      <div key={o.id} className="bg-zinc-900/40 p-8 rounded-3xl border border-white/5 flex justify-between items-center">
+                        <div><div className="font-bold text-xl">{o.customer}</div><div className="text-zinc-500 font-medium">{o.product} • ฿{o.price}</div></div>
+                        <div className="flex gap-2">
+                           <a href={`tel:${o.phone}`} className="p-4 bg-zinc-800 text-blue-500 rounded-xl"><Phone size={18}/></a>
+                           <button onClick={()=>deleteDoc(doc(getFirestore(), appId, 'public', 'data', 'orders', o.id))} className="p-4 bg-zinc-800 text-zinc-600"><Trash2 size={18}/></button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+               )}
+               {activeTab === 'settings' && (
+                 <div className="bg-zinc-900/30 p-10 rounded-[40px] border border-white/5 space-y-6 max-w-md">
+                    <input value={siteSettings.phone} onChange={(e)=>setSiteSettings({...siteSettings, phone:e.target.value})} className="w-full bg-black border border-white/10 rounded-xl px-6 py-4 text-white" />
+                    <input value={siteSettings.qrUrl} onChange={(e)=>setSiteSettings({...siteSettings, qrUrl:e.target.value})} className="w-full bg-black border border-white/10 rounded-xl px-6 py-4 text-white" />
+                    <button onClick={saveSystem} className="w-full py-4 bg-blue-600 text-white rounded-xl font-bold shadow-xl shadow-blue-600/20">บันทึกตั้งค่า</button>
+                 </div>
+               )}
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-screen w-full relative bg-black overflow-hidden font-sans">
+      <div onDoubleClick={() => setShowLoginModal(true)} className="fixed top-0 left-0 w-32 h-20 z-[9999]" />
+      <iframe className="w-full h-full border-none" srcDoc={`<!DOCTYPE html><html><head><script src="https://cdn.tailwindcss.com"></script><style>body{margin:0;background:black;scroll-behavior:smooth;}::-webkit-scrollbar{width:0;}</style></head><body>${finalHtml}</body></html>`}/>
+
+      <AnimatePresence>
+        {checkoutData && (
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/95 backdrop-blur-xl p-6">
+             <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="bg-zinc-900 border border-white/10 p-10 rounded-[56px] w-full max-w-lg shadow-2xl relative">
+                <button onClick={() => setCheckoutData(null)} className="absolute top-8 right-8 p-3 bg-zinc-800 text-white rounded-2xl hover:bg-red-500 transition-all"><X size={20}/></button>
+                <div className="text-center mb-8"><h3 className="text-3xl font-black text-white">แจ้งชำระเงิน</h3></div>
+                <div className="bg-black p-6 rounded-3xl mb-8 flex justify-between items-center border border-white/10">
+                   <div><div className="text-zinc-600 text-[10px] uppercase font-black">สินค้า</div><div className="text-xl font-bold text-white">{checkoutData.name}</div></div>
+                   <div className="text-2xl font-black text-blue-500">฿${Number(checkoutData.price).toLocaleString()}</div>
+                </div>
+                <div className="bg-white p-6 rounded-[40px] mb-8 text-center"><img src={siteSettings.qrUrl} className="mx-auto w-44 h-44" /></div>
+                <form onSubmit={async (e) => {
+                  e.preventDefault();
+                  const formData = new FormData(e.target);
+                  await addDoc(collection(getFirestore(), 'artifacts', appId, 'public', 'data', 'orders'), {
+                    product: checkoutData.name, price: checkoutData.price, customer: formData.get('name'), phone: formData.get('phone'), timestamp: serverTimestamp()
+                  });
+                  setCheckoutData(null);
+                  alert("แจ้งชำระเรียบร้อย");
+                }} className="space-y-4">
+                   <input name="name" placeholder="ชื่อของคุณ" required className="w-full bg-black border border-white/10 rounded-2xl px-6 py-4 text-white font-bold" />
+                   <input name="phone" placeholder="เบอร์โทร" required className="w-full bg-black border border-white/10 rounded-2xl px-6 py-4 text-white font-bold" />
+                   <button type="submit" className="w-full py-5 bg-blue-600 rounded-2xl font-black text-white text-lg hover:bg-blue-500 transition-all">ส่งหลักฐานการโอน</button>
+                </form>
+             </motion.div>
+          </div>
+        )}
+
+        {showLoginModal && (
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/95 backdrop-blur-md p-6">
+            <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="bg-zinc-900 border border-white/10 p-12 rounded-[56px] w-full max-w-sm text-center">
+              <h3 className="text-2xl font-black mb-8 text-white uppercase tracking-tighter">Admin Access</h3>
+              <form onSubmit={handleAdminAuth} className="space-y-4">
+                <input type="password" autoFocus placeholder="รหัสผ่าน" className="w-full bg-black border border-white/10 rounded-2xl px-6 py-5 text-center text-4xl text-white outline-none focus:border-blue-500 font-black tracking-[0.3em]" value={adminPasscode} onChange={(e)=>setAdminPasscode(e.target.value)}/>
+                <button type="submit" className="w-full py-6 bg-blue-600 rounded-2xl font-black text-white text-lg">เข้าสู่ระบบ</button>
+                <button type="button" onClick={()=>setShowLoginModal(false)} className="text-zinc-700 text-xs font-black uppercase mt-6">ยกเลิก</button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+export default App;
+
